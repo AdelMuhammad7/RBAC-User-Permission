@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>  Role Model
+model Role {
+  id   String @id @default(uuid())
+  name String @unique
+
+  isProtected Boolean @default(false)
+
+  permissions RolePermission[]
+  users       User[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Action ENUM
+enum Action {
+  CREATE
+  READ
+  UPDATE
+  DELETE
+}
+
+// Resource ENUM
+enum Resource {
+  USER
+  PERMISSION
+  CATEGORY
+  SUBCATEGORY
+  PRODUCT
+}
+
+// >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Permission Model
+model Permission {
+  id   String @id @default(uuid())
+  key  String @unique
+  name String
+
+  resource Resource
+  action   Action
+
+  roles         RolePermission[]
+  userOverrides UserPermission[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([resource, action])
+}
+
+// >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> RolePermission Model
+model RolePermission {
+  id String @id @default(uuid())
+
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([roleId, permissionId])
+}
+
+// >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> UserPermission Model
+model UserPermission {
+  id String @id @default(uuid())
+
+  userId       String
+  permissionId String
+
+  allowed Boolean
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@unique([userId, permissionId])
+}
+
+// >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> User Model
+model User {
+  id       String @id @default(uuid())
+  username String
+  email    String @unique
+  password String
+
+  roleId String
+
+  refreshToken String?
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  permissionOverrides UserPermission[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
