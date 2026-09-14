@@ -40,6 +40,26 @@ export class RoleService {
     };
   }
 
+  async findAllWithPermissions() {
+    const roles = await this.prisma.role.findMany({
+      select: {
+        id: true,
+        name: true,
+        permissions: {
+          select: {
+            id: true,
+            permission: true,
+          },
+        },
+      },
+    });
+    return {
+      status: 200,
+      message: 'Roles retrieved successfully',
+      data: roles,
+    };
+  }
+
   async findOne(id: string) {
     const roleExist = await this.prisma.role.findUnique({
       where: {
@@ -59,9 +79,14 @@ export class RoleService {
         permissions: {
           select: {
             id: true,
-            permission: true,
-            createdAt: true,
-            updatedAt: true,
+            permission: {
+              select: {
+                id: true,
+                name: true,
+                key: true,
+                resource: true,
+              },
+            },
           },
         },
       },
@@ -105,13 +130,27 @@ export class RoleService {
       where: {
         id,
       },
+      include: {
+        _count: {
+          select: {
+            users: true,
+          },
+        },
+      },
     });
+
     if (!roleExist) {
-      throw new BadRequestException('Id does not exist');
+      throw new BadRequestException('Role does not exist');
     }
 
     if (roleExist.isProtected) {
       throw new BadRequestException('Cannot delete a protected role');
+    }
+
+    if (roleExist._count.users > 0) {
+      throw new BadRequestException(
+        `Cannot delete this role because it is assigned to ${roleExist._count.users} user(s)`,
+      );
     }
 
     await this.prisma.role.delete({
@@ -119,6 +158,7 @@ export class RoleService {
         id,
       },
     });
+
     return {
       status: 200,
       message: 'Role removed successfully',

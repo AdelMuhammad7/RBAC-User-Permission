@@ -1,11 +1,10 @@
-import { IsNotEmpty, IsString } from 'class-validator';
+import { IsArray, IsUUID } from 'class-validator';
 
 export class CreateRolePermissionDto {
-  @IsString()
-  @IsNotEmpty()
+  @IsUUID()
   roleId: string;
 
-  @IsString()
-  @IsNotEmpty()
-  permissionId: string;
+  @IsArray()
+  @IsUUID('4', { each: true })
+  permissionIds: string[];
 }

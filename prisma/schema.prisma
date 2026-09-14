@@ -32,10 +32,15 @@ enum Action {
 // Resource ENUM
 enum Resource {
   USER
+  ROLE
   PERMISSION
+
   CATEGORY
   SUBCATEGORY
   PRODUCT
+
+  CUSTOMER
+  SUPPLIER
 }
 
 // >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Permission Model

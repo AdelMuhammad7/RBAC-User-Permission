@@ -50,7 +50,7 @@ export class SeedService implements OnModuleInit {
 
   private async seedAdminUser(adminRoleId: string) {
     // الباسورد بييجي من .env بدل ما يبقى hardcoded في الكود
-    const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'ADMIN123';
+    const adminPassword = process.env.SEED_ADMIN_PASSWORD || '123456';
     const hash = await bcrypt.hash(adminPassword, saltOrRounds);
 
     await this.prisma.user.upsert({

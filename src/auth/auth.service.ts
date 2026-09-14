@@ -10,6 +10,10 @@ const saltOrRounds = 10;
 const ACCESS_TOKEN_SECRET = process.env.JWT_ACCESS_SECRET;
 const REFRESH_TOKEN_SECRET = process.env.JWT_REFRESH_SECRET;
 
+if (!ACCESS_TOKEN_SECRET || !REFRESH_TOKEN_SECRET) {
+  throw new Error('JWT secrets are not configured');
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -82,13 +86,17 @@ export class AuthService {
       data: {
         user: userWithoutPassword,
         accessToken,
-        refreshToken,
+        refreshToken, // الكنترولر هو اللي هياخده ويحطه في الكوكي ويشيله من الـ response
       },
     };
   }
 
   // refresh token
   async refreshToken(oldRefreshToken: string) {
+    if (!oldRefreshToken) {
+      throw new UnauthorizedException('Refresh token missing');
+    }
+
     let payload: { sub: string };
 
     try {
@@ -115,7 +123,11 @@ export class AuthService {
 
     const isMatch = await bcrypt.compare(oldRefreshToken, user.refreshToken);
     if (!isMatch) {
-      // ممكن كمان تعتبر ده "توكن متسرق" وتمسح الـ refreshToken من الداتابيز كإجراء أمان
+      // توكن متسرق محتمل: نمسح التوكن المخزن كإجراء أمان
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { refreshToken: null },
+      });
       throw new UnauthorizedException('Invalid refresh token');
     }
 
@@ -132,14 +144,23 @@ export class AuthService {
     return {
       message: 'token refreshed successfully',
       data: {
+        user: {
+          id: user.id,
+          email: user.email,
+          roleId: user.roleId,
+        },
         accessToken,
-        refreshToken: newRefreshToken, // مهم! لازم يترجع عشان العميل يخزنه بدل القديم
+        refreshToken: newRefreshToken,
       },
     };
   }
 
   // log out
   async logout(refreshToken: string) {
+    if (!refreshToken) {
+      return { message: 'logged out successfully' };
+    }
+
     let payload: { sub: string };
 
     try {
@@ -148,7 +169,6 @@ export class AuthService {
       });
     } catch {
       // حتى لو التوكن منتهي أو غلط، منسيبش رسالة تفرق حاجة
-      // ده مش login screen، فمعلومة إضافية مالهاش لازمة
       return { message: 'logged out successfully' };
     }
 
@@ -158,5 +178,118 @@ export class AuthService {
     });
 
     return { message: 'logged out successfully' };
+  }
+
+  // get me
+  async getMe(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: {
+        id: userId,
+      },
+
+      select: {
+        id: true,
+        username: true,
+        email: true,
+
+        role: {
+          select: {
+            id: true,
+            name: true,
+            isProtected: true,
+
+            permissions: {
+              select: {
+                permission: {
+                  select: {
+                    id: true,
+                    key: true,
+                    name: true,
+                    resource: true,
+                    action: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+
+        permissionOverrides: {
+          select: {
+            allowed: true,
+
+            permission: {
+              select: {
+                id: true,
+                key: true,
+                name: true,
+                resource: true,
+                action: true,
+              },
+            },
+          },
+        },
+
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    // Permissions الموروثة من الـ Role
+    const rolePermissions = user.role.permissions.map(
+      (item) => item.permission,
+    );
+
+    /*
+     * نحسب الـ Effective Permissions
+     *
+     * Role Permissions
+     *       +
+     * User Overrides
+     *       =
+     * Effective Permissions
+     */
+
+    const effectivePermissions = new Map(
+      rolePermissions.map((permission) => [permission.id, permission]),
+    );
+
+    for (const override of user.permissionOverrides) {
+      if (override.allowed) {
+        // allowed = true
+        // ضيف الصلاحية أو خليك محتفظ بيها
+        effectivePermissions.set(override.permission.id, override.permission);
+      } else {
+        // allowed = false
+        // شيل الصلاحية
+        effectivePermissions.delete(override.permission.id);
+      }
+    }
+
+    return {
+      status: 200,
+      message: 'Current user retrieved successfully',
+
+      data: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+
+        role: {
+          id: user.role.id,
+          name: user.role.name,
+          isProtected: user.role.isProtected,
+        },
+
+        permissions: Array.from(effectivePermissions.values()),
+
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+      },
+    };
   }
 }

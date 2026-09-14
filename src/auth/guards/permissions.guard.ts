@@ -25,7 +25,6 @@ export class PermissionsGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     );
 
-    // لو الـ endpoint مش حاطط @RequirePermission، الـ JwtAuthGuard بس كافي
     if (!required) {
       return true;
     }
@@ -34,9 +33,9 @@ export class PermissionsGuard implements CanActivate {
       user: CurrentUserPayload;
     }>();
 
-    const userId = request.user?.userId;
+    const user = request.user;
 
-    if (!userId) {
+    if (!user?.userId || !user.roleId) {
       throw new ForbiddenException('Access denied');
     }
 
@@ -47,37 +46,47 @@ export class PermissionsGuard implements CanActivate {
           action: required.action,
         },
       },
+
+      select: {
+        id: true,
+      },
     });
 
-    // الصلاحية دي مش متعرّفة في النظام أصلاً
     if (!permission) {
       throw new ForbiddenException('Access denied');
     }
 
-    // 1. هل فيه override خاص باليوزر على الصلاحية دي؟
+    /*
+      1- User override
+    */
+
     const userOverride = await this.prisma.userPermission.findUnique({
       where: {
-        userId_permissionId: { userId, permissionId: permission.id },
+        userId_permissionId: {
+          userId: user.userId,
+          permissionId: permission.id,
+        },
+      },
+
+      select: {
+        allowed: true,
       },
     });
 
+    /*
+      User override له الأولوية
+    */
     if (userOverride) {
-      // الـ override دايماً بيغلب - allow أو deny
       if (!userOverride.allowed) {
         throw new ForbiddenException('Access denied');
       }
+
       return true;
     }
 
-    // 2. مفيش override -> نرجع لصلاحيات الـ Role
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { roleId: true },
-    });
-
-    if (!user) {
-      throw new ForbiddenException('Access denied');
-    }
+    /*
+      2- Role Permission
+    */
 
     const rolePermission = await this.prisma.rolePermission.findUnique({
       where: {
@@ -85,6 +94,10 @@ export class PermissionsGuard implements CanActivate {
           roleId: user.roleId,
           permissionId: permission.id,
         },
+      },
+
+      select: {
+        id: true,
       },
     });
 
